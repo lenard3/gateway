@@ -39,7 +39,7 @@ type Server struct {
 
 type JWT struct {
 	AccessTTL  string `yaml:"access_ttl"`
-	RefreshTTL string `yaml:"refres_ttl"`
+	RefreshTTL string `yaml:"refresh_ttl"`
 }
 
 // Load tries to load all the env vars.
@@ -56,7 +56,7 @@ func Load() (*Config, error) {
 		c.ConfigFile = defaultConfigFile
 	}
 
-	c.DatabaseURL, ok = os.LookupEnv("DATABASE_URL")
+	c.DatabaseURL, ok = os.LookupEnv("POSTGRES_URL")
 	if !ok {
 		return nil, fmt.Errorf("error reading `POSTGRES_URL`")
 	}
@@ -105,7 +105,7 @@ func Load() (*Config, error) {
 		c.JWT.AccessTTL = defaultAccessTTL
 	}
 	if c.JWT.RefreshTTL == "" {
-		c.JWT.RefreshTTL = defaultAccessTTL
+		c.JWT.RefreshTTL = defaultRefreshTTL
 	}
 
 	return &c, nil

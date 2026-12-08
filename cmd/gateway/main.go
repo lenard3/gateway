@@ -25,6 +25,7 @@ import (
 func main() {
 	// Load .env file
 	cfg, err := config.Load()
+	slog.Info("Config loaded with access_ttl: ", cfg.JWT.AccessTTL, "refresh_ttl", cfg.JWT.RefreshTTL)
 	if err != nil {
 		slog.Error("Failed to load env")
 		os.Exit(1)
