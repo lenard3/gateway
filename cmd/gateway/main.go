@@ -35,7 +35,7 @@ func main() {
 	slog.SetDefault(lgr)
 	slog.Info("gateway starting", "addr", cfg.Server.Addr, "log_level", cfg.Server.LogLevel)
 
-	slog.Info("Config loaded with access_ttl: ", cfg.JWT.AccessTTL, "refresh_ttl", cfg.JWT.RefreshTTL)
+	slog.Info("Config loaded", "access_ttl", cfg.JWT.AccessTTL, "refresh_ttl", cfg.JWT.RefreshTTL)
 
 	pool, err := store.Open(context.Background(), cfg.DatabaseURL)
 	if err != nil {
