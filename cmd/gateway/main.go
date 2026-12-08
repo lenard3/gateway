@@ -25,7 +25,6 @@ import (
 func main() {
 	// Load .env file
 	cfg, err := config.Load()
-	slog.Info("Config loaded with access_ttl: ", cfg.JWT.AccessTTL, "refresh_ttl", cfg.JWT.RefreshTTL)
 	if err != nil {
 		slog.Error("Failed to load env")
 		os.Exit(1)
@@ -35,6 +34,8 @@ func main() {
 	lgr := logger.New(cfg.Server.LogLevel)
 	slog.SetDefault(lgr)
 	slog.Info("gateway starting", "addr", cfg.Server.Addr, "log_level", cfg.Server.LogLevel)
+
+	slog.Info("Config loaded with access_ttl: ", cfg.JWT.AccessTTL, "refresh_ttl", cfg.JWT.RefreshTTL)
 
 	pool, err := store.Open(context.Background(), cfg.DatabaseURL)
 	if err != nil {
