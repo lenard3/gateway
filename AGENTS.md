@@ -16,13 +16,15 @@ middleware, graceful shutdown, Dockerization, Postgres, registration,
 login with JWT access tokens, Redis refresh rotation, auth middleware,
 and logout with jti blocklisting.
 
-Intermediate plans 12.1-12.4 exist between Part 1 and Part 2, written
+Intermediate plans 12.1-12.5 exist between Part 1 and Part 2, written
 from a read-only security audit
 (`gateway/.analysis/code/20261208-120138-security-review.md`):
-main.go restructure with config defect fixes, input validation
-(password/email), auth hardening (rate limiting, secret strength,
-atomic refresh rotation, body caps), and deployment hardening
-(loopback ports, non-root containers). Not yet implemented.
+main.go restructure with config defect fixes, unit testing for every
+package (table-driven suites, interface seams for handler tests),
+input validation (password/email), auth hardening (rate limiting,
+secret strength, atomic refresh rotation, body caps), and deployment
+hardening (loopback ports, non-root containers). 12.1 is done; 12.2
+is the active phase.
 
 Part 2 (Phases 13-16) is the gateway management UI: a Vuetify SPA in a
 new top-level `admin/` directory, talking only to the gateway (backend

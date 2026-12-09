@@ -29,21 +29,25 @@ revocation). Sits in front of multiple backend services.
       (fail-closed default)
 - [x] Phase 12 — logout + token revocation (jti blocklist, TTL =
       remaining access lifetime, idempotent)
-- [x] 12.1 — main.go restructure: native handlers move into
-  `internal/api` (handler struct + methods), config defect fixes
-  (refresh TTL tag + default), honest health check
 
-### In progress — hardening intermediates (12.x)
+### In progress — intermediate plans (12.x)
 
 Written from a read-only security audit
-(`gateway/.analysis/code/20261208-120138-security-review.md`):
+(`gateway/.analysis/code/20261208-120138-security-review.md`) and a
+testing detour:
 
-- [ ] 12.2 — input validation: password policy, email validation +
+- [x] 12.1 — main.go restructure: native handlers move into
+      `internal/api` (handler struct + methods), config defect fixes
+      (refresh TTL tag + default), honest health check
+- [ ] 12.2 — unit testing: table-driven suites for every package,
+      middleware and proxy tests via `httptest`, Redis store tests on
+      an in-memory server, handler tests over interface seams
+- [ ] 12.3 — input validation: password policy, email validation +
       normalization, login timing equalization
-- [ ] 12.3 — auth hardening: rate limiting, JWT secret minimum
+- [ ] 12.4 — auth hardening: rate limiting, JWT secret minimum
       length, atomic refresh consume, body size caps
-- [ ] 12.4 — deployment hardening: loopback-only ports, non-root
-      pinned containers, security headers
+- [ ] 12.5 — deployment hardening: loopback-only ports, non-root
+      pinned containers, security headers, honest health check
 
 ### Planned
 
