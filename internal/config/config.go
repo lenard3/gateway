@@ -56,9 +56,9 @@ func Load() (*Config, error) {
 		c.ConfigFile = defaultConfigFile
 	}
 
-	c.DatabaseURL, ok = os.LookupEnv("POSTGRES_URL")
+	c.DatabaseURL, ok = os.LookupEnv("DATABASE_URL")
 	if !ok {
-		return nil, fmt.Errorf("error reading `POSTGRES_URL`")
+		return nil, fmt.Errorf("error reading `DATABASE_URL`")
 	}
 
 	c.RedisURL, ok = os.LookupEnv("REDIS_URL")
