@@ -47,7 +47,10 @@ type JWT struct {
 // Sets standard values for non set server variables
 // Returns filled config, error
 func Load() (*Config, error) {
-	godotenv.Load(defaultEnvFile)
+	err := godotenv.Load(defaultEnvFile)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load environment: %w", err)
+	}
 	c := Config{}
 	var ok bool
 
