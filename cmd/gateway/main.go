@@ -55,7 +55,14 @@ func main() {
 		slog.Error("Failed to start redis client", "error", err)
 		os.Exit(1)
 	}
-	defer rdb.Close()
+	defer func(rdb *redis.Client) {
+		err := rdb.Close()
+		if err != nil {
+			slog.Error("Failed to close redis client", "error", err)
+			os.Exit(1)
+		}
+	}(rdb)
+
 	tokenStore := store.NewTokenStore(rdb)
 	slog.Info("redis connected")
 
