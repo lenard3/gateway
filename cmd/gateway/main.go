@@ -90,6 +90,7 @@ func main() {
 	table.CheckTimeouts(requestTimeout)
 
 	// build new gin router
+	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
 
 	// registers middleware
