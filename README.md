@@ -2,111 +2,108 @@
 
 Extensible API gateway in Go. Reads backends and routes from YAML,
 proxies requests via `httputil.ReverseProxy`, applies per-backend
-timeouts and custom headers. Sits in front of multiple backend services.
+timeouts and custom headers, and carries a complete auth system
+(argon2id registration, JWT access tokens, Redis refresh rotation with
+revocation). Sits in front of multiple backend services.
 
 ## Progress
 
-### Done
+### Done — Part 1 (Phases 0-12)
 
-- [x] Env config loading (`godotenv` + `os.LookupEnv`)
-- [x] Structured logging (`log/slog`)
-- [x] YAML config for backends, routes, defaults
-- [x] Defaults merge (timeout, health_path, retries, headers)
-- [x] Reverse proxy with `Rewrite` (not deprecated `Director`)
-- [x] Header injection via `Rewrite` + `SetXForwarded`
-- [x] Per-backend timeout (`context.WithTimeout`)
-- [x] Hardcoded `30s` timeout fallback
-- [x] Global per-request timeout middleware (10s)
-- [x] Panic recovery middleware (catches panics, returns 500)
-- [x] Request logging middleware (method, path, status, latency)
-- [x] Uniform error envelope `{"error":{"code":"...","message":"..."}}`
-- [x] `NoRoute` handler (404 for unmatched paths)
-- [x] Proxy `ErrorHandler` (uniform 502 when backend unreachable)
-- [x] Backend `name` + `url` validation at startup
-- [x] Graceful shutdown + config restructure — Phase 5
-  - Add `server:` block to `config.yaml` (`addr`, `log_level`, `read_timeout`, `write_timeout`, `shutdown_timeout`)
-  - Rewrite `config.go`: read only `CONFIG_FILE` from env, parse YAML for `server:` + routing
-  - Drop `GATEWAY_ADDR`, `LOG_LEVEL`, `MUSIC_BACKEND_URL` from env
-  - Shrink `.env.example` to `CONFIG_FILE` only
-  - Replace `router.Run` with `http.Server`
-  - `signal.Notify` for SIGINT/SIGTERM; `server.Shutdown(ctx)` with deadline
-  - Log shutdown progress; exit 0 on clean, 1 on timeout
-  - Filter `http.ErrServerClosed` from serve error
-- [x] Dockerization (multi-stage Dockerfiles + compose) — Phase 6
-  - `gateway/Dockerfile` with `dev` + `prod` targets
-  - `gateway/.dockerignore`
-  - `gateway/docker-compose.yml` — gateway, music, postgres, redis on one network
-- [x] Postgres connection pool + migrations — Phase 7
-  - Add `pgx`, `pgxpool`, `golang-migrate`
-  - Add `DATABASE_URL` to `.env` + config (env-only, required, errors if missing)
-  - `migrations/000001_create_users.up.sql` + `.down.sql`
-  - `internal/store/db.go` (pool creation + migration runner, handle `ErrNoChange`)
-  - Open pool + run migrations at startup, close pool on shutdown
+- [x] Phases 1-4 — skeleton server, YAML config + reverse proxy,
+      per-backend service config (defaults merge, timeouts, headers),
+      middleware stack + uniform error envelope
+- [x] Phase 5 — graceful shutdown (`http.Server`, SIGINT/SIGTERM,
+      shutdown deadline) + config restructure (`server:` block)
+- [x] Phase 6 — dockerization (multi-stage Dockerfiles, compose with
+      gateway + music + postgres + redis)
+- [x] Phase 7 — Postgres pool (`pgx`) + migrations (`golang-migrate`)
+- [x] Phase 7.5 — `/api` prefix on proxied routes, stripped before
+      forwarding (`httputil.ProxyRequest` rewriting)
+- [x] Phase 8 — user registration with argon2id (PHC format, unique
+      email constraint → 409)
+- [x] Phase 9 — login + JWT access tokens (HS256, sub/iat/exp/jti/iss)
+- [x] Phase 10 — opaque refresh tokens in Redis with rotation on
+      refresh
+- [x] Phase 11 — auth middleware, per-route `public` flag
+      (fail-closed default)
+- [x] Phase 12 — logout + token revocation (jti blocklist, TTL =
+      remaining access lifetime, idempotent)
+- [x] 12.1 — main.go restructure: native handlers move into
+  `internal/api` (handler struct + methods), config defect fixes
+  (refresh TTL tag + default), honest health check
+
+### In progress — hardening intermediates (12.x)
+
+Written from a read-only security audit
+(`gateway/.analysis/code/20261208-120138-security-review.md`):
+
+- [ ] 12.2 — input validation: password policy, email validation +
+      normalization, login timing equalization
+- [ ] 12.3 — auth hardening: rate limiting, JWT secret minimum
+      length, atomic refresh consume, body size caps
+- [ ] 12.4 — deployment hardening: loopback-only ports, non-root
+      pinned containers, security headers
 
 ### Planned
 
-- [ ] User registration with argon2id — Phase 8
-  - Add `golang.org/x/crypto/argon2`
-  - `internal/auth/password.go` (hash + verify in PHC string format)
-  - `internal/store/users.go` (`UserStore`: `Create`, `GetByEmail`)
-  - `POST /register`; validate input, hash password, store user
-  - Unique-constraint violation on email -> 409 `email_exists`
-- [ ] Login + JWT access tokens — Phase 9
-  - Add `golang-jwt/jwt/v5`
-  - Add `JWT_SECRET` to `.env` + config (env-only, required, no default)
-  - Add `access_ttl` to `jwt:` block in `config.yaml`
-  - `internal/auth/jwt.go` (HS256, claims: sub, iat, exp, jti, iss)
-  - `POST /login`; same 401 `invalid_credentials` for wrong password + unknown email
-- [ ] Refresh tokens with Redis — Phase 10
-  - Add `redis/go-redis/v9`
-  - Add `REDIS_URL` to `.env` + config (env-only)
-  - Add `refresh_ttl` to `jwt:` block in `config.yaml`
-  - `internal/store/tokens.go` (opaque refresh tokens, TTL = refresh lifetime)
-  - `POST /refresh` with token rotation (delete old, issue new)
-  - `POST /login` issues both access + refresh tokens
-- [ ] Auth middleware — Phase 11
-  - `internal/auth/verify.go` (parse + verify JWT)
-  - `internal/middleware/auth.go` (Bearer extraction, verify, set user ID on context)
-  - Public group: `/healthz`, `/register`, `/login`, `/refresh`
-  - Protected group: proxy routes
-  - 401 `missing_token` / `invalid_token` for missing or bad tokens
-- [ ] Token revocation + logout — Phase 12
-  - `BlocklistAccess(ctx, jti, ttl)` + `IsBlocked(ctx, jti)` in token store
-  - Blocklist TTL = access token remaining lifetime
-  - Auth middleware checks blocklist after verifying JWT
-  - `POST /logout`; blocklist access jti, delete refresh token, idempotent
-- [ ] Active health checking (`health_path` stored, not wired)
+- [ ] Part 2 (Phases 13-16) — Vuetify management UI for the gateway
+      (login, session lifecycle, logs, runtime-mutable settings),
+      plus the admin endpoints it consumes (CORS allowlist, admin
+      role, Postgres logs, settings override table)
+- [ ] Part 3 (Phases 17-20) — OpenAPI route discovery: backends
+      publish a spec, gateway syncs routes into Postgres, routing
+      becomes database-driven, admin sync endpoints with atomic
+      engine swap
+- [ ] Backend health checking (`health_path` stored, not wired)
 - [ ] Retry logic (`retries` stored, not wired)
+
+Phase-by-phase build plans live in `../plans/`; the root README holds
+the full index.
+
+## AI disclosure
+
+This project is built under a guided-learning workflow named "go-tutor":
+
+- The plan documents in `../plans/`, this README, and `AGENTS.md` are
+  AI-authored — prose only, no code. The plans deliberately describe
+  what to write in conceptual terms so the human learner designs and
+  types every line of source code themselves.
+- The gateway and music source code is written entirely by the
+  learner. The AI never creates, edits, or generates source files,
+  never runs `go get`/`go mod tidy`, and never commits.
+- The AI's role during implementation: reading code, reviewing
+  learner-written changes in prose (naming what is wrong and why),
+  explaining Go concepts on request, and running read-only
+  verification commands (`go build`, `go vet`, greps).
+- The security review referenced above was produced by an automated,
+  read-only audit (the `security-review` skill): it maps the attack
+  surface, cites findings with file/line evidence, and writes a
+  report touching any code. The intermediate 12.x plans translate its 
+  findings into the same learner-implements format.
 
 ## Configuration
 
 ### Environment variables
 
-Current (Phases 1-4). Phase 5 restructures this — `GATEWAY_ADDR`,
-`LOG_LEVEL`, and `MUSIC_BACKEND_URL` move into the YAML `server:` block
-(or are dropped, since backend URLs already live in `backends[].url`).
-After Phase 5, `.env` holds only `CONFIG_FILE` plus secret vars added in
-later phases.
+Env holds the bootstrap path and secrets only; everything else lives
+in `config.yaml`.
 
-| Variable | Description | Default | Phase |
-|----------|-------------|---------|-------|
-| `CONFIG_FILE` | Path to YAML config | `config.yaml` | 1 |
-| `POSTGRES_USER` | Postgres user (compose + gateway) | `gateway` | 6 |
-| `POSTGRES_PASSWORD` | Postgres password (compose + gateway) | — | 6 |
-| `POSTGRES_DB` | Postgres database name (compose + gateway) | `gateway` | 6 |
-| `REDIS_PASSWORD` | Redis password (compose + gateway) | — | 6 |
-| `DATABASE_URL` | Postgres connection string (built from `POSTGRES_*` in compose) | — | 7 |
-| `JWT_SECRET` | JWT signing secret (env-only, required) | — | 9 |
-| `REDIS_URL` | Redis connection string (built from `REDIS_PASSWORD` in compose) | — | 10 |
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `CONFIG_FILE` | Path to YAML config | `config.yaml` |
+| `POSTGRES_USER` | Postgres user (compose + gateway) | `gateway` |
+| `POSTGRES_PASSWORD` | Postgres password (compose + gateway) | — |
+| `POSTGRES_DB` | Postgres database name (compose + gateway) | `gateway` |
+| `REDIS_PASSWORD` | Redis password (compose + gateway) | — |
+| `DATABASE_URL` | Postgres connection string (built from `POSTGRES_*` in compose) | required |
+| `JWT_SECRET` | JWT signing secret (env-only, required) | required |
+| `REDIS_URL` | Redis connection string (built from `REDIS_PASSWORD` in compose) | required |
 
 Copy `.env.example` to `.env`. The `.env` file is gitignored. Compose
 reads it automatically for `${VAR}` interpolation.
 
 ### YAML config (`config.yaml`)
-
-The config file defines a `defaults` block, a list of `backends`, and a
-list of `routes`. Phase 5 adds a `server:` block (addr, log_level,
-timeouts); Phase 9 adds a `jwt:` block (access_ttl, refresh_ttl).
 
 ```yaml
 defaults:
@@ -118,7 +115,7 @@ defaults:
 
 backends:
   - name: music
-    url: http://localhost:8080
+    url: http://music:8080
     timeout: 5s
     headers:
       X-Forwarded-Service: music
@@ -127,38 +124,66 @@ routes:
   - method: GET
     path: /albums
     backend: music
+    public: false
   - method: GET
     path: /album/:id
     backend: music
+    public: true
   - method: POST
     path: /album
     backend: music
+
+server:
+  addr: ":9000"
+  log_level: "info"
+  read_timeout: "10s"
+  write_timeout: "10s"
+  shutdown_timeout: "15s"
+  request_timeout: "10s"
+
+jwt:
+  access_ttl: 15m
+  refresh_ttl: 24h
 ```
 
 - **Defaults merge:** backends inherit from `defaults` when a field is
   omitted. Headers extend defaults, do not replace them.
 - **Timeout fallback:** empty timeout falls back to hardcoded `30s`.
-  Invalid timeout string (`"abc"`) is a startup error.
-- **Validation:** `name` and `url` required. Missing either is a startup
-  error.
+  Invalid timeout string is a startup error.
+- **Validation:** backend `name` and `url` required. Missing either is
+  a startup error.
+- **`public` flag:** absent means protected (fail-closed) — the route
+  requires a Bearer token and passes the auth middleware's blocklist
+  check.
+- **Proxied paths carry the `/api` prefix** at the gateway; it is
+  stripped before forwarding, so backends see their own paths.
 
 ## Architecture
 
 ```
 gateway/
-├── cmd/gateway/main.go              # entry point
+├── cmd/gateway/main.go              # entry point: wiring + server lifecycle
 ├── internal/
-│   ├── config/config.go             # env loading
+│   ├── api/handlers.go              # native endpoint handlers (Phase 12.1)
+│   ├── config/config.go             # env loading + YAML server/jwt blocks
 │   ├── logger/logger.go             # slog setup
 │   ├── routing/config.go            # YAML structs + loader + defaults merge
 │   ├── routing/proxy.go             # proxy table (name -> proxy + timeout + headers)
-│   ├── middleware/logging.go        # per-request log line
+│   ├── middleware/logging.go       # per-request log line
 │   ├── middleware/recovery.go       # panic recovery -> 500
 │   ├── middleware/timeout.go        # global per-request deadline
+│   ├── middleware/auth.go           # JWT verification + blocklist check
+│   ├── auth/password.go             # argon2id hash + verify (PHC format)
+│   ├── auth/jwt.go                  # access token issuance
+│   ├── auth/verify.go               # token parse + verify
+│   ├── store/db.go                  # pgxpool + golang-migrate runner
+│   ├── store/users.go               # UserStore
+│   ├── store/tokens.go              # TokenStore (refresh + blocklist)
 │   └── httperr/respond.go           # uniform error envelope
-├── config.yaml                      # server + backends + routes + defaults
-├── docker-compose.yml               # gateway + music + postgres + redis (Phase 6)
-├── Dockerfile                       # multi-stage dev/prod (Phase 6)
+├── migrations/                      # 000001 users (000002-000004: Part 2)
+├── config.yaml                      # server + backends + routes + defaults + jwt
+├── docker-compose.yaml              # gateway + music + postgres + redis
+├── Dockerfile                       # multi-stage dev/prod
 ├── .env.example
 ├── go.mod
 └── go.sum
@@ -166,26 +191,27 @@ gateway/
 
 ## Running
 
+### Docker Compose
+
+```bash
+docker compose up -d --build
+curl -i localhost:9000/healthz          # 200 health check
+curl -i localhost:9000/api/albums       # 401 without token (protected)
+curl -i localhost:9000/api/album/1      # 200 (public route)
+curl -i localhost:9000/api/nonexistent  # 404 unmatched route
+docker compose stop music
+curl -i localhost:9000/api/albums       # 502 uniform error envelope
+```
+
+Auth flow: `POST /register`, `POST /login` (returns access +
+refresh pair), `Authorization: Bearer <access>` on protected routes,
+`POST /refresh` rotates the pair, `POST /logout` revokes both.
+
 ### Bare metal
 
+Start the backing services yourself (Postgres, Redis, a music
+instance), then:
+
 ```bash
-# start a backend (e.g. music on localhost:8080), then:
 go run ./cmd/gateway
-```
-
-```bash
-curl -i localhost:9000/healthz        # 200 health check
-curl -i localhost:9000/albums         # 200 proxied response
-curl -i localhost:9000/nonexistent    # 404 unmatched route
-# stop the backend, then:
-curl -i localhost:9000/albums         # 502 uniform error envelope
-```
-
-### Docker Compose (Phase 6+)
-
-```bash
-docker compose up          # gateway + music + postgres + redis
-curl -i localhost:9000/healthz
-curl -i localhost:9000/albums
-docker compose down         # stop all
 ```
