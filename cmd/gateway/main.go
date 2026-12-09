@@ -198,11 +198,6 @@ func main() {
 		// Shutdown timed out or failed — some connections were dropped.
 		slog.Error("shutdown error", "error", shErr)
 		os.Exit(1)
-	} else {
-		// All in-flight requests completed within the deadline.
-		slog.Info("shutdown complete")
-		pool.Close()
-		os.Exit(0)
 	}
 
 	// All in-flight requests completed within the deadline.
