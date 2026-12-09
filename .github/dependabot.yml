@@ -1,0 +1,45 @@
+# To get started with Dependabot version updates, you'll need to specify which
+# package ecosystems to update and where the package manifests are located.
+# Please see the documentation for all configuration options:
+# https://docs.github.com/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
+
+version: 2
+
+updates:
+  # gateway Go module (go.mod at repo root)
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    # go.mod currently marks everything "// indirect" (audit note) —
+    # allow both types until go mod tidy normalizes the graph,
+    # then drop the indirect line.
+    allow:
+      - dependency-type: direct
+      - dependency-type: indirect
+    # bundle minor+patch into one PR; majors stay individual
+    # (a gin or jwt major deserves its own review)
+    groups:
+      go-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  # gateway Dockerfile + compose base images (golang:1.26, alpine tags)
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+
+  # Add when Part 2 scaffolds the admin app:
+  # - package-ecosystem: npm
+  #   directory: /admin
+  #   schedule:
+  #     interval: weekly
+
+  # Add when CI workflows exist:
+  # - package-ecosystem: github-actions
+  #   directory: /
+  #   schedule:
+  #     interval: weekly
