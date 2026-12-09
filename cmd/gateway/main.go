@@ -3,23 +3,22 @@ package main
 import (
 	"context"
 	"errors"
-	"gateway/internal/auth"
+	"gateway/internal/api"
 	"gateway/internal/config"
 	"gateway/internal/httperr"
 	"gateway/internal/logger"
 	"gateway/internal/middleware"
 	"gateway/internal/routing"
 	"gateway/internal/store"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 )
 
 func main() {
@@ -129,240 +128,16 @@ func main() {
 		httperr.Respond(ctx, http.StatusNotFound, "not_found", "route not found")
 	})
 
-	router.GET("/healthz", func(ctx *gin.Context) {
-		ctx.JSON(http.StatusOK, gin.H{"status": "healthy"})
-	})
-	router.POST("/register", func(ctx *gin.Context) {
-		type Request struct {
-			Email    string
-			Password string
-		}
-		var req Request
-
-		if err := ctx.ShouldBindJSON(&req); err != nil {
-			httperr.Respond(ctx, http.StatusBadRequest, "invalid_input", "can't parse request")
-			slog.Error("Error in Request Body", "error", err)
-			return
-		}
-		if req.Email == "" {
-			httperr.Respond(ctx, http.StatusBadRequest, "invalid_input", "email field cannot be empty")
-			return
-		}
-		// WARN: only basic pw rules
-		// Move to module later; maybe
-		if req.Password == "" || len(req.Password) < 8 {
-			httperr.Respond(ctx, http.StatusBadRequest, "invalid_input", "password not in the correct format")
-			return
-		}
-
-		pwHash, err := auth.Hash(req.Password)
-		if err != nil {
-			httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", "internal server error")
-			slog.Error("PW hashing failed", "error", err)
-			return
-		}
-		newUser, err := userStore.Create(ctx.Request.Context(), req.Email, pwHash)
-		if err != nil {
-			if errors.Is(err, store.ErrEmailExists) {
-				httperr.Respond(ctx, http.StatusConflict, "email_exists", "email already registered")
-				return
-			}
-			httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", "registration failed")
-			slog.Error("User creation failed", "error", err)
-			return
-		}
-		ctx.JSON(http.StatusCreated, gin.H{"id": newUser.ID, "email": newUser.Email})
-	})
-	router.POST("/login", func(ctx *gin.Context) {
-		type Request struct {
-			Email    string
-			Password string
-		}
-		var req Request
-
-		if err := ctx.ShouldBindJSON(&req); err != nil {
-			httperr.Respond(ctx, http.StatusBadRequest, "invalid_input", "can't parse request")
-			slog.Error("Error in Request Body", "error", err)
-			return
-		}
-
-		user, err := userStore.GetByEmail(ctx.Request.Context(), req.Email)
-		if err != nil {
-			httperr.Respond(ctx, http.StatusUnauthorized, "invalid_credentials", "credentials are incorrect")
-			slog.Error("User retrieval failed: %w", "error", err)
-			return
-		}
-		ok, err := auth.Verify(req.Password, user.PasswordHash)
-		if !ok {
-			httperr.Respond(ctx, http.StatusUnauthorized, "invalid_credentials", "credentials are incorrect")
-			slog.Error("User verification failed: %w", "error", err)
-			return
-		}
-		if err != nil {
-			httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", "login failed")
-			slog.Error("PW verification failed: %w", "error", err)
-			return
-		}
-
-		accessTTL, err := time.ParseDuration(cfg.JWT.AccessTTL)
-		if err != nil {
-			httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", "login failed")
-			slog.Error("Time parsing failed. access_ttl bad: %w", "error", err)
-			return
-		}
-
-		accessToken, err := auth.IssueAccessToken(user.ID, cfg.JWTSecret, accessTTL)
-		if err != nil {
-			httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", "login failed")
-			slog.Error("Token issue failed: %w", "error", err)
-			return
-		}
-
-		refreshToken, err := auth.GenerateRefreshToken()
-		if err != nil {
-			httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", "login failed")
-			slog.Error("Token issue failed: %w", "error", err)
-			return
-		}
-
-		refreshTTL, err := time.ParseDuration(cfg.JWT.RefreshTTL)
-		if err != nil {
-			httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", "login failed")
-			slog.Error("TokenTTL duration parsing failed: %w", "error", err)
-			return
-		}
-		if err := tokenStore.StoreRefresh(ctx.Request.Context(), refreshToken, user.ID, refreshTTL); err != nil {
-			httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", "login failed")
-			slog.Error("Token issue failed: %w", "error", err)
-			return
-		}
-
-		ctx.JSON(http.StatusOK, gin.H{"access_token": accessToken, "refresh_token": refreshToken, "token_type": "Bearer"})
-	})
-	router.POST("/refresh", func(ctx *gin.Context) {
-		type Request struct {
-			RefreshToken string `json:"refresh_token"`
-		}
-		var req Request
-
-		if err := ctx.ShouldBindJSON(&req); err != nil {
-			httperr.Respond(ctx, http.StatusBadRequest, "invalid_input", "can't parse request")
-			slog.Error("Error in Request Body", "error", err)
-			return
-		}
-
-		userID, err := tokenStore.GetRefresh(ctx.Request.Context(), req.RefreshToken)
-		if err != nil {
-			if errors.Is(err, store.ErrTokenNotFound) {
-				httperr.Respond(ctx, http.StatusUnauthorized, "invalid_refresh_token", "invalid token")
-				slog.Error("refresh token doesn't exist", "error", err)
-				return
-			}
-			httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", "refresh failed")
-			slog.Error("refresh token doesn't exist", "error", err)
-			return
-		}
-
-		if err := tokenStore.DeleteRefresh(ctx.Request.Context(), req.RefreshToken); err != nil {
-			httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", "refresh failed")
-			slog.Error("refresh token can't be deleted", "error", err)
-			return
-		}
-
-		newRefresh, err := auth.GenerateRefreshToken()
-		if err != nil {
-			httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", "refresh failed")
-			slog.Error("refresh token can't be generated", "error", err)
-			return
-		}
-
-		refreshTTL, err := time.ParseDuration(cfg.JWT.RefreshTTL)
-		if err != nil {
-			httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", "login failed")
-			slog.Error("TokenTTL duration parsing failed: %w", "error", err)
-			return
-		}
-		if err := tokenStore.StoreRefresh(ctx, newRefresh, userID, refreshTTL); err != nil {
-			httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", "refresh failed")
-			slog.Error("refresh token can't be stored", "error", err)
-			return
-		}
-
-		accessTTL, err := time.ParseDuration(cfg.JWT.AccessTTL)
-		if err != nil {
-			httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", "login failed")
-			slog.Error("Time parsing failed. access_ttl bad: %w", "error", err)
-			return
-		}
-		newAccess, err := auth.IssueAccessToken(userID, cfg.JWTSecret, accessTTL)
-		if err != nil {
-			httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", "login failed")
-			slog.Error("access token issue failed: %w", "error", err)
-			return
-		}
-
-		ctx.JSON(http.StatusOK, gin.H{"access_token": newAccess, "refresh_token": newRefresh, "token_type": "Bearer"})
-
-	})
-	router.POST("/logout", func(ctx *gin.Context) {
-		type Request struct {
-			RefreshToken string `json:"refresh_token"`
-		}
-		var req Request
-		if err := ctx.ShouldBindJSON(&req); err != nil {
-			if !errors.Is(err, io.EOF) {
-				httperr.Respond(ctx, http.StatusBadRequest, "invalid_input", "can't parse request")
-				slog.Error("Error in Request Body", "error", err)
-				return
-			}
-		}
-
-		const tokenType = "Bearer"
-
-		authHeader := ctx.GetHeader("Authorization")
-		// we don't allow empty auth headers since every request needs a token anyway
-		if authHeader == "" {
-			httperr.Respond(ctx, http.StatusUnauthorized, "missing_token", "authorization header required")
-			return
-		}
-
-		// check token type and error out if necessary
-		parts := strings.SplitN(authHeader, " ", 2)
-		if ok := strings.EqualFold(parts[0], tokenType); !ok {
-			httperr.Respond(ctx, http.StatusUnauthorized, "invalid_auth_header", "auth header invalid")
-			return
-		}
-
-		if len(parts) != 2 || parts[1] == "" {
-			httperr.Respond(ctx, http.StatusUnauthorized, "invalid_auth_header", "auth header invalid")
-			return
-		}
-
-		claims, err := auth.VerifyAccessToken(parts[1], cfg.JWTSecret)
-		if err != nil {
-			httperr.Respond(ctx, http.StatusUnauthorized, "invalid_token", "token verification failed")
-			slog.Debug("token verification failed", "error", err)
-			return
-		}
-
-		ttl := time.Until(claims.ExpiresAt.Time)
-		if ttl > 0 {
-			blockErr := tokenStore.BlocklistAccess(ctx.Request.Context(), claims.ID, ttl)
-			if blockErr != nil {
-				httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", "blocklist not accessible")
-				slog.Debug("blocklist can't be accessed", "error", blockErr)
-				return
-			}
-		}
-
-		delErr := tokenStore.DeleteRefresh(ctx.Request.Context(), req.RefreshToken)
-		if delErr != nil {
-			httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", "refresh token can't be deleted")
-			slog.Debug("refresh token can't be deleted", "error", delErr)
-			return
-		}
-		ctx.JSON(http.StatusOK, gin.H{"status": "logged out"})
-	})
+	routeHandler, err := api.NewHandler(userStore, tokenStore, cfg.JWTSecret, cfg.JWT.AccessTTL, cfg.JWT.RefreshTTL)
+	if err != nil {
+		slog.Error("Failed to create route handler", "error", err)
+		os.Exit(1)
+	}
+	router.GET("/healthz", routeHandler.Healthz)
+	router.POST("/register", routeHandler.Register)
+	router.POST("/login", routeHandler.Login)
+	router.POST("/refresh", routeHandler.Refresh)
+	router.POST("/logout", routeHandler.Logout)
 
 	readTimeout, err := time.ParseDuration(cfg.Server.ReadTimeout)
 	if err != nil {
@@ -429,4 +204,9 @@ func main() {
 		pool.Close()
 		os.Exit(0)
 	}
+
+	// All in-flight requests completed within the deadline.
+	slog.Info("shutdown complete")
+	pool.Close()
+	os.Exit(0)
 }
