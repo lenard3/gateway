@@ -16,7 +16,10 @@ type Claims struct {
 
 func IssueAccessToken(userID string, secret string, ttl time.Duration) (string, error) {
 	jti := uuid.NewString()
-	claims := jwt.RegisteredClaims{Subject: userID, IssuedAt: jwt.NewNumericDate(time.Now()), ExpiresAt: jwt.NewNumericDate(time.Now().Add(ttl)), ID: jti, Issuer: "gateway"}
+	t := time.Now()
+	issued := jwt.NewNumericDate(t)
+	expires := jwt.NewNumericDate(t.Add(ttl))
+	claims := jwt.RegisteredClaims{Subject: userID, IssuedAt: issued, ExpiresAt: expires, ID: jti, Issuer: issuer}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 
