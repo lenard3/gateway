@@ -20,10 +20,8 @@ const keyLength = 32
 // Hash takes a string and returns a build string in argon2id format
 func Hash(plain string) (string, error) {
 	salt := make([]byte, saltLength)
-	_, err := rand.Read(salt)
-	if err != nil {
-		return "", fmt.Errorf("auth_Hash: error reading rand salt bytes: %w", err)
-	}
+	// rand.Read can't fail since go 1.24. catching an error won't help because runtime dies before this line fails.
+	_, _ = rand.Read(salt)
 
 	hash := argon2.IDKey([]byte(plain), salt, iterations, memory, parallelism, keyLength)
 
