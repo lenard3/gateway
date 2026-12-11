@@ -14,6 +14,9 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
+const refreshLength = 32
+const issuer = "gateway"
+
 func IssueAccessToken(userID string, secret string, ttl time.Duration) (string, error) {
 	jti := uuid.NewString()
 	t := time.Now()
