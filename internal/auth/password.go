@@ -62,6 +62,9 @@ func Verify(plain string, phcString string) (bool, error) {
 	var err error
 	for _, param := range paramArray {
 		kv := strings.Split(param, "=")
+		if len(kv) != 2 {
+			return false, fmt.Errorf("auth_Verify: expected two values, got: %s", kv)
+		}
 		if kv[0] == "" || kv[1] == "" {
 			return false, fmt.Errorf("auth_Verify: parameters malformed: %s;%s", kv[0], kv[1])
 		}
