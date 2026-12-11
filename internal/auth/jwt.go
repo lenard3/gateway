@@ -28,11 +28,9 @@ func IssueAccessToken(userID string, secret string, ttl time.Duration) (string, 
 	return signed, nil
 }
 
-func GenerateRefreshToken() (string, error) {
-	b := make([]byte, 32)
-	_, err := rand.Read(b)
-	if err != nil {
-		return "", fmt.Errorf("auth_GenerateRefreshToken: failed to generate refresh token: %w", err)
-	}
-	return base64.RawStdEncoding.EncodeToString(b), nil
+func GenerateRefreshToken() string {
+	b := make([]byte, refreshLength)
+	// read.Rand() can't fail since go 1.24. Throwing error wouldn't make sense (in my case)
+	_, _ = rand.Read(b)
+	return base64.RawStdEncoding.EncodeToString(b)
 }

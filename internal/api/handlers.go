@@ -133,12 +133,7 @@ func (h *Handler) Login(ctx *gin.Context) {
 		return
 	}
 
-	refreshToken, err := auth.GenerateRefreshToken()
-	if err != nil {
-		httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", failedLogin)
-		slog.Error("Token issue failed: %w", "error", err)
-		return
-	}
+	refreshToken := auth.GenerateRefreshToken()
 
 	if err := h.tokenStore.StoreRefresh(ctx.Request.Context(), refreshToken, user.ID, h.refreshTTL); err != nil {
 		httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", failedLogin)
@@ -180,12 +175,7 @@ func (h *Handler) Refresh(ctx *gin.Context) {
 		return
 	}
 
-	newRefresh, err := auth.GenerateRefreshToken()
-	if err != nil {
-		httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", failedRefresh)
-		slog.Error("refresh token can't be generated", "error", err)
-		return
-	}
+	newRefresh := auth.GenerateRefreshToken()
 
 	if err := h.tokenStore.StoreRefresh(ctx, newRefresh, userID, h.refreshTTL); err != nil {
 		httperr.Respond(ctx, http.StatusInternalServerError, "internal_error", failedRefresh)
