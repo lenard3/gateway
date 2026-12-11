@@ -23,7 +23,7 @@ type Backend struct {
 	Headers    map[string]string `yaml:"headers"`
 }
 
-// public has no hard coded default and will always fail closed (auth required).
+// Route ; public has no hard coded default and will always fail closed (auth required).
 // empty values are treated as 0 (false).
 type Route struct {
 	Method  string `yaml:"method"`
