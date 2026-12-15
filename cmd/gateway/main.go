@@ -25,7 +25,7 @@ func main() {
 	// Load .env file
 	cfg, err := config.Load()
 	if err != nil {
-		slog.Error("Failed to load env")
+		slog.Error("Failed to load env", "error", err)
 		os.Exit(1)
 	}
 

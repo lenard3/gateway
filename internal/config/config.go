@@ -1,7 +1,9 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 
 	"github.com/goccy/go-yaml"
@@ -49,7 +51,11 @@ type JWT struct {
 func Load() (*Config, error) {
 	err := godotenv.Load(defaultEnvFile)
 	if err != nil {
-		return nil, fmt.Errorf("failed to load environment: %w", err)
+		if errors.Is(err, os.ErrNotExist) {
+			slog.Warn("No .env file found. Trying to load vars from environment itself.")
+		} else {
+			return nil, fmt.Errorf("failed to load environment: %w", err)
+		}
 	}
 	c := Config{}
 	var ok bool
