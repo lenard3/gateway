@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"reflect"
 
 	"github.com/goccy/go-yaml"
 	"github.com/joho/godotenv"
@@ -20,6 +21,15 @@ const defaultShutdownTimeout = "15s"
 const defaultRequestTimeout = "15s"
 const defaultAccessTTL = "15m"
 const defaultRefreshTTL = "24h"
+
+const addrKey = "Addr"
+const loglevelKey = "LogLevel"
+const readtimeoutKey = "ReadTimeout"
+const writetimeoutKey = "WriteTimeout"
+const shutdownTimeoutKey = "ShutdownTimeout"
+const requestTimeoutKey = "RequestTimeout"
+const accessttlKey = "AccessTTL"
+const refreshttlKey = "RefreshTTL"
 
 type Config struct {
 	ConfigFile  string
@@ -91,31 +101,90 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("parse config: %w", errUn)
 	}
 
-	if c.Server.Addr == "" {
-		c.Server.Addr = defaultServerAddr
-	}
-	if c.Server.LogLevel == "" {
-		c.Server.LogLevel = defaultLogLevel
-	}
-	if c.Server.ReadTimeout == "" {
-		c.Server.ReadTimeout = defaultReadTimeout
-	}
-	if c.Server.WriteTimeout == "" {
-		c.Server.WriteTimeout = defaultWriteTimeout
-	}
-	if c.Server.ShutdownTimeout == "" {
-		c.Server.ShutdownTimeout = defaultShutdownTimeout
-	}
-	if c.Server.RequestTimeout == "" {
-		c.Server.RequestTimeout = defaultRequestTimeout
+	if err := loopDefaults(c.Server, c.setServerDefaults); err != nil {
+		return nil, fmt.Errorf("parse config: %w", err)
 	}
 
-	if c.JWT.AccessTTL == "" {
-		c.JWT.AccessTTL = defaultAccessTTL
-	}
-	if c.JWT.RefreshTTL == "" {
-		c.JWT.RefreshTTL = defaultRefreshTTL
+	if err := loopDefaults(c.JWT, c.setJWTDefaults); err != nil {
+		return nil, fmt.Errorf("parse config: %w", err)
 	}
 
 	return &c, nil
+}
+
+// loopDefaults takes the config struct and pulls key and value name from struct.
+// It unpacks the Config struct and passes each key and value to a handler func given as a param.
+func loopDefaults[T Server | JWT](target T, fn func(name string, value string) error) error {
+	// reflect correct struct into value to be iterated
+	v := reflect.ValueOf(target)
+	for i := 0; i < v.NumField(); i++ {
+		field := v.Field(i)
+		name := v.Type().Field(i).Name
+
+		var value string
+		// Check if field.Interface can be used without a panic
+		// Casts Interface or Field itself to a string to use for iteration
+		if field.CanInterface() {
+			value = fmt.Sprintf("%v", field.Interface())
+		} else {
+			value = fmt.Sprintf("%v", field)
+		}
+
+		if err := fn(name, value); err != nil {
+			return fmt.Errorf("parse config: %w", err)
+		}
+	}
+	return nil
+}
+
+// setJWTDefaults takes JWT specific key|value and checks whether the value is set or sets default
+// returns error on unknown key
+func (c *Config) setJWTDefaults(key string, value string) error {
+	switch key {
+	case accessttlKey:
+		if value == "" {
+			c.JWT.AccessTTL = defaultAccessTTL
+		}
+	case refreshttlKey:
+		if value == "" {
+			c.JWT.RefreshTTL = defaultRefreshTTL
+		}
+	default:
+		return fmt.Errorf("invalid key: %s", key)
+	}
+	return nil
+}
+
+// setServerDefaults takes Server struct key|value and checks existence or assigns the default value.
+// returns error on unknown key
+func (c *Config) setServerDefaults(key string, value string) error {
+	switch key {
+	case addrKey:
+		if value == "" {
+			c.Server.Addr = defaultServerAddr
+		}
+	case loglevelKey:
+		if value == "" {
+			c.Server.LogLevel = defaultLogLevel
+		}
+	case readtimeoutKey:
+		if value == "" {
+			c.Server.ReadTimeout = defaultReadTimeout
+		}
+	case writetimeoutKey:
+		if value == "" {
+			c.Server.WriteTimeout = defaultWriteTimeout
+		}
+	case shutdownTimeoutKey:
+		if value == "" {
+			c.Server.ShutdownTimeout = defaultShutdownTimeout
+		}
+	case requestTimeoutKey:
+		if value == "" {
+			c.Server.RequestTimeout = defaultRequestTimeout
+		}
+	default:
+		return fmt.Errorf("invalid key: %s", key)
+	}
+	return nil
 }
